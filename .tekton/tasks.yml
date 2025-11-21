@@ -1,23 +1,71 @@
 ---
 apiVersion: tekton.dev/v1beta1
-kind: Task
+kind: Pipeline
 metadata:
-  name: nose
+  name: ci-cd-pipeline
 spec:
   workspaces:
-    - name: source
+    - name: output
   params:
-    - name: args
-      description: Arguments to pass to nose
+    - name: app-name
       type: string
+      description: Name of the application to deploy
+    - name: build-image
+      type: string
+      description: Image to deploy
+    - name: args
+      type: string
+      description: Arguments to pass to nose
       default: "-v"
-  steps:
-    - name: nosetests
-      image: python:3.9-slim
-      workingDir: $(workspaces.source.path)
-      script: |
-        #!/bin/bash
-        set -e
-        python -m pip install --upgrade pip wheel
-        pip install -r requirements.txt
-        nosetests $(params.args)
+  tasks:
+    - name: cleanup
+      taskRef:
+        name: cleanup
+      workspaces:
+        - name: source
+          workspace: output
+
+    - name: git-clone
+      taskRef:
+        name: git-clone
+      workspaces:
+        - name: output
+          workspace: output
+
+    - name: flake8
+      taskRef:
+        name: flake8
+      workspaces:
+        - name: output
+          workspace: output
+
+    - name: nose
+      taskRef:
+        name: nose
+      params:
+        - name: args
+          value: "$(params.args)"
+      workspaces:
+        - name: source
+          workspace: output
+
+    - name: buildah
+      taskRef:
+        name: buildah
+      workspaces:
+        - name: output
+          workspace: output
+
+  finally:
+    - name: deploy
+      taskRef:
+        name: openshift-client
+      params:
+        - name: app-name
+          value: "$(params.app-name)"
+        - name: build-image
+          value: "$(params.build-image)"
+
+      workspaces:
+        - name: output
+          workspace: output
